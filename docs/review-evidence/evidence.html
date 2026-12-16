@@ -1,0 +1,150 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Sheet Music Reader by SheetCam: originality and engineering evidence</title>
+<style>
+@page { size: Letter; margin: 0.55in 0.6in 0.5in 0.6in; }
+body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.6pt; color: #1a1a1a; line-height: 1.35; margin: 0; }
+h1 { font-size: 17pt; margin: 0 0 3px 0; }
+h2 { font-size: 12.5pt; margin: 8px 0 5px 0; border-bottom: 1.5px solid #333; padding-bottom: 2px; }
+h3 { font-size: 10.2pt; margin: 8px 0 3px 0; }
+p { margin: 3px 0 5px 0; }
+.sub { color: #444; font-size: 9.3pt; margin-bottom: 6px; }
+.page { page-break-before: always; }
+img { max-width: 100%; }
+.cap { font-size: 8.2pt; color: #333; margin: 2px 0 6px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 8.8pt; margin: 3px 0 6px 0; }
+th, td { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
+th { background: #eee; }
+.diag td { width: 22%; font-size: 8pt; background: #f7f7f7; }
+.diag td.ar { width: 3%; border: none; background: none; text-align: center; font-size: 12pt; }
+.strips td { border: none; width: 50%; padding: 1px 4px; }
+pre { font-family: "DejaVu Sans Mono", monospace; font-size: 7.2pt; background: #f4f4f4; border: 1px solid #ddd; padding: 4px 6px; margin: 3px 0 6px 0; white-space: pre-wrap; line-height: 1.3; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3pt; }
+.nw { white-space: nowrap; }
+.row { display: flex; gap: 12px; }
+.row > div { flex: 1; }
+.small { font-size: 8.3pt; color: #333; }
+ul { margin: 2px 0 5px 18px; padding: 0; }
+li { margin: 1px 0; }
+.legend span { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 9px; vertical-align: middle; border: 1px solid #999; }
+</style></head><body>
+
+<h1>Sheet Music Reader by SheetCam</h1>
+<div class="sub">Evidence of original engineering work, for App Review of version 1.0 (build 36).<br>
+Source code (AGPL-3.0): https://github.com/yishengjiang99/omr-sheet-cam &nbsp;·&nbsp; Recognition package: https://github.com/yishengjiang99/omr-sheet-cam/tree/main/Packages/omr-homr-ios</div>
+
+<h2>1. What the app is</h2>
+<p>Sheet Music Reader lets a musician photograph a page of printed sheet music. The app reads the notation on the device, writes a MIDI file, and plays the music back while highlighting each recognized note on the page image. It includes a bundled sample page (Beethoven's "Ode to Joy" melody), a Library of saved scans, a SoundFont player with tempo, instrument, A-B loop and hand controls, and MIDI sharing.</p>
+<p>The recognition engine is the Swift package <b>omr-homr-ios</b> in the same repository. It is a native Swift port of <b>homr</b> (https://github.com/liebharc/homr), an open-source optical music recognition project under AGPL-3.0, and homr is credited in the app's licenses (NOTICE). The port re-implements homr's page processing in Swift, including the OpenCV, Pillow and NumPy operations those stages use, and runs homr's published ONNX models with ONNX Runtime. The surrounding app (camera capture, scan flow, Library, player, MIDI sharing, subscriptions) is native Swift written for this product. Nothing is sent to a web service for recognition.</p>
+
+<h2>2. Pipeline architecture</h2>
+<table class="diag"><tr>
+<td><b>1. Photo or sample</b><br>Camera, Photos, or the bundled Ode to Joy page</td><td class="ar">›</td>
+<td><b>2. Preprocess</b><br>Autocrop, resize to 1920 px wide, CLAHE contrast</td><td class="ar">›</td>
+<td><b>3. SegNet segmentation</b><br>320×320 tiles; staff, notehead, stem, clef, symbol, background</td><td class="ar">›</td>
+<td><b>4. Staff detection and geometry</b><br>Trace staff lines; group braces and grand staffs</td>
+</tr></table>
+<div style="text-align:right; font-size:12pt; margin-right:70px; line-height:1">↓</div>
+<table class="diag"><tr>
+<td><b>8. Player</b><br>SoundFont playback with note highlights; MIDI sharing</td><td class="ar">‹</td>
+<td><b>7. MIDI and note layout</b><br>SMF file; note boxes mapped back onto the page</td><td class="ar">‹</td>
+<td><b>6. Encoder and decoder</b><br>Transformer encoder; autoregressive decoder outputs symbols</td><td class="ar">‹</td>
+<td><b>5. Dewarp</b><br>Crop and straighten each staff into a 1280×256 strip</td>
+</tr></table>
+<p class="small">SegNet and the encoder run with ONNX Runtime's Core ML execution provider on device (CPU fallback); the decoder runs on the ONNX Runtime CPU provider. On this Linux box the same Swift code ran on the CPU provider.</p>
+
+<h3>How the pages that follow were produced</h3>
+<p>Every stage image below is real output of the omr-homr-ios Swift package at repository commit <code>0586a35</code> (Nov 25, 2026), run on Dec 16, 2026 on Linux with Swift 6.4 and the pinned models from <code>models.lock</code> (SHA-256 checked). A small Swift harness called the package's public stage functions (<code>PagePipeline.preprocess</code>, <code>PagePipeline.segment</code>, <code>PagePipeline.detectStaffs</code>, <code>PagePipeline.staffCanvas</code>, <code>PageInferenceSession.parsePage</code>) on the bundled sample <code>fixtures/samples/ode-to-joy.jpg</code> and saved each stage's output. Colors and boxes in the figures were drawn from those outputs; nothing was retouched.</p>
+
+<div class="page"></div>
+<h2>3. Pipeline stages on the bundled Ode to Joy sample</h2>
+<div class="row">
+ <div><img src="ode-to-joy.png" style="width:82%; display:block; margin:0 auto"><div class="cap"><b>Stage 0.</b> Input: the bundled sample page, <code>ode-to-joy.jpg</code> (1530×1244), a LilyPond engraving of the public-domain melody.</div></div>
+ <div><img src="img/01_preprocessed.png" style="width:82%; display:block; margin:0 auto"><div class="cap"><b>Stage 1.</b> Preprocessed page (autocrop, resize to 1920×1561, CLAHE). This is the input to SegNet.</div></div>
+</div>
+
+<div class="row" style="margin-top:6px">
+ <div><img src="img/02_segnet_overlay.png"><div class="cap"><b>Stage 2.</b> SegNet segmentation, drawn over the preprocessed page (30 tiles).
+<span class="legend"><span style="background:#0046dc"></span>staff lines<span style="background:#dc0000"></span>noteheads<span style="background:#e67800"></span>stems and rests<span style="background:#008c00"></span>clefs and keys</span><br>
+Pixels by class: background 2,808,126 · stems/rests 12,917 · noteheads 21,013 · clefs/keys 7,177 · staff 147,887.</div></div>
+ <div><img src="img/03_staff_geometry.png"><div class="cap"><b>Stage 3.</b> Detected staffs and geometry: 4 staffs, 1 voice, 4 rows, one color per staff. Lines follow the staff-line positions in each staff's geometry grid; dots mark every fourth grid sample.</div></div>
+</div>
+<h3>Stage 4. Dewarped staff strips (1280×256 encoder input, one per detected staff)</h3>
+<table class="strips">
+<tr><td><div class="cap" style="margin:0">Staff 1</div><img src="img/04_staff_0_canvas.png" style="border:1px solid #ccc"></td><td><div class="cap" style="margin:0">Staff 2</div><img src="img/04_staff_1_canvas.png" style="border:1px solid #ccc"></td></tr>
+<tr><td><div class="cap" style="margin:0">Staff 3</div><img src="img/04_staff_2_canvas.png" style="border:1px solid #ccc"></td><td><div class="cap" style="margin:0">Staff 4</div><img src="img/04_staff_3_canvas.png" style="border:1px solid #ccc"></td></tr>
+</table>
+
+<div class="page"></div>
+<h3>Stage 5. Decoded symbol sequence, per staff (raw decoder output)</h3>
+<pre>Staff 1 (22 symbols): <span class="nw">clef_G2 _</span> · <span class="nw">keySignature_0 .</span> · <span class="nw">timeSignature/4 .</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 G4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 G4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 D4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">barline .</span> · <span class="nw">note_4. E4</span> · <span class="nw">note_8 D4</span> · <span class="nw">note_2 D4</span> · <span class="nw">barline .</span>
+Staff 2 (21 symbols): <span class="nw">clef_G2 _</span> · <span class="nw">keySignature_0 .</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 G4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 G4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 D4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">barline .</span> · <span class="nw">note_4. D4</span> · <span class="nw">note_8 C4</span> · <span class="nw">note_2 C4</span> · <span class="nw">barline .</span>
+Staff 3 (20 symbols): <span class="nw">clef_G2 _</span> · <span class="nw">keySignature_0 .</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 C4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_2 C4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 C4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_2 D4</span> · <span class="nw">barline .</span>
+Staff 4 (21 symbols): <span class="nw">clef_G2 _</span> · <span class="nw">keySignature_0 .</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 G4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 G4</span> · <span class="nw">note_4 F4</span> · <span class="nw">note_4 E4</span> · <span class="nw">note_4 D4</span> · <span class="nw">barline .</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 C4</span> · <span class="nw">note_4 D4</span> · <span class="nw">note_4 E4</span> · <span class="nw">barline .</span> · <span class="nw">note_4. D4</span> · <span class="nw">note_8 C4</span> · <span class="nw">note_2 C4</span> · <span class="nw">bolddoublebarline .</span></pre>
+<p class="small">Each symbol is shown as rhythm and pitch ("4 E4" = quarter note E4; "4." = dotted quarter; "8" = eighth; "2" = half). The decoder also outputs accidental, articulation, slur and voice-position fields for every symbol.</p>
+<h3>Stage 6. Output MIDI and recognized notes on the page</h3>
+<p>The pipeline wrote a Standard MIDI File (format 1, 601 bytes) with <b>59 notes</b>, and placed a note box on the page for all 59 (layout source: decoder attention).</p>
+<div class="row">
+ <div style="flex: 1"><img src="img/05_notes_overlay.png"><div class="cap">The 59 note boxes from the output (<code>noteLayout</code>), drawn on the input sample.</div></div>
+ <div style="flex: 1">
+  <p><b>Check against the score source.</b> The sample was engraved from <code>fixtures/samples/ode-to-joy.ly</code>, and the repository includes a reference MIDI made from that source (<code>fixtures/samples/ode-to-joy.mid</code>, melody plus a bass accompaniment). Comparing the recognized MIDI with the melody part of the reference:</p>
+  <table><tr><th></th><th>Recognized</th><th>Reference melody</th></tr>
+  <tr><td>Notes</td><td>59</td><td>59</td></tr>
+  <tr><td>Pitch sequence</td><td colspan="2">identical</td></tr>
+  <tr><td>Relative note durations</td><td colspan="2">identical</td></tr></table>
+  <p class="small">The reference file also has 22 bass accompaniment notes that are not printed on this melody-only sample.</p>
+ </div>
+</div>
+
+<div class="page"></div>
+<h2>4. Development history and tests</h2>
+<table>
+<tr><th style="width:22%">Repository</th><td>yishengjiang99/omr-sheet-cam, commit <code>0586a35</code></td></tr>
+<tr><th>First commit</th><td>Sep 26, 2026, 10:09 AM PT (<code>3199de7</code>, "chore: initial scaffold for native iOS OMR (homr → MIDI)")</td></tr>
+<tr><th>Latest commit</th><td>Nov 25, 2026, 7:34 AM PT (<code>0586a35</code>)</td></tr>
+<tr><th>Commits</th><td>255 in total (252 non-merge), on 19 separate days. 59 commits touch <code>Packages/omr-homr-ios</code>. 247 commits are authored by Yisheng Jiang.</td></tr>
+<tr><th>Swift in omr-homr-ios</th><td>11,983 lines in 40 files under <code>Packages/omr-homr-ios/Sources</code> (10,968 in the library itself, 1,015 in its <code>omr-test</code> command-line runner)</td></tr>
+<tr><th>Swift in the app</th><td>10,297 lines in 69 files under <code>Sources</code> (capture, scan flow, Library, player, subscriptions, settings)</td></tr>
+<tr><th>Package tests</th><td><code>swift test --package-path Packages/omr-homr-ios</code> on Linux, Dec 16, 2026: <b>156 tests, 151 passed, 0 failed, 5 skipped</b>. The skips are Apple-only Core ML checks or slow real-model checks that are run separately through <code>omr-test</code>.</td></tr>
+</table>
+
+<h3>Stage-by-stage checks against homr's reference output</h3>
+<p>The repository stores reference outputs produced by Python homr (commit <code>7d97c3c</code>) in <code>fixtures/oracle.pages/</code>. On Dec 16, 2026, <code>scripts/omr-test parse-page &lt;page&gt; --compare fixtures/oracle.pages/&lt;id&gt;</code> was run on all 8 oracle pages that have an input image. All 8 reported <b>PASS identical to homr</b>: the dewarped staff canvas was byte-identical, and the decoded symbols and assembled voices had edit distance 0.</p>
+</pre><table><tr><th>Oracle page</th><th>Dewarped staff canvas</th><th>Decoded symbols vs homr</th><th>Voice vs homr</th><th>Result</th></tr><tr><td>camera.deskew</td><td>identical</td><td>edit 0 (13 vs 13)</td><td>edit 0 (14 vs 14)</td><td>PASS identical to homr</td></tr><tr><td>clefs.bass</td><td>identical</td><td>edit 0 (12 vs 12)</td><td>edit 0 (13 vs 13)</td><td>PASS identical to homr</td></tr><tr><td>mono.c_major_scale</td><td>identical</td><td>edit 0 (12 vs 12)</td><td>edit 0 (13 vs 13)</td><td>PASS identical to homr</td></tr><tr><td>mono.rests</td><td>identical</td><td>edit 0 (12 vs 12)</td><td>edit 0 (13 vs 13)</td><td>PASS identical to homr</td></tr><tr><td>mono.rhythms</td><td>identical</td><td>edit 0 (21 vs 21)</td><td>edit 0 (22 vs 22)</td><td>PASS identical to homr</td></tr><tr><td>mono.sharps_flats</td><td>identical</td><td>edit 0 (12 vs 12)</td><td>edit 0 (13 vs 13)</td><td>PASS identical to homr</td></tr><tr><td>piano.grand</td><td>identical</td><td>edit 0 (57 vs 57)</td><td>edit 0 (58 vs 58)</td><td>PASS identical to homr</td></tr><tr><td>poly.chord</td><td>identical</td><td>edit 0 (8 vs 8)</td><td>edit 0 (9 vs 9)</td><td>PASS identical to homr</td></tr></table><pre style="display:none"></pre>
+<p>Excerpts from the package tests (XCTest), with their results from the same run:</p>
+<pre>// PagePreprocessTests: resized and CLAHE output must equal homr's pixel for pixel
+let rDiff = zip(out.resized, resized.pixels).filter { $0 != $1 }.count
+XCTAssertEqual(rDiff, 0, "\(fid) resize mismatches")
+let pDiff = zip(out.preprocessed, pre.pixels).filter { $0 != $1 }.count
+XCTAssertEqual(pDiff, 0, "\(fid) CLAHE mismatches")
+// passed: testCScalePageExact, testCameraDeskewUpscaleExact, testSyntheticPageOnTableAutocropExact
+
+/// Real SegNet fp16 on ORT CPU: two tiles of the c-scale preprocessed page == homr's argmax exactly.
+func testRealSegNetTilesMatchOracle() throws { ... }        // passed
+
+func testCScalePageMatchesPrepareStaffImageOracle() throws {
+    ...
+    XCTAssertEqual(r.pixels, want.pixels, "prepared image differs from homr's")
+}                                                          // passed
+
+/// homr decoder output -> position filter -> newline + remove_duplicated_symbols == homr voices, all pages.
+func testVoiceAssemblyMatchesHomr() throws { ... }          // passed</pre>
+
+<h2 style="margin-top:14px">5. Why the app is worth having on the App Store</h2>
+<ul>
+<li><b>Offline recognition.</b> The three recognition models are bundled in the app, and every recognition stage runs on the device. A musician can scan a part in a rehearsal room, classroom or practice space without a connection.</li>
+<li><b>Private.</b> Score photos are processed on the device and are not uploaded for recognition. No account or login is needed.</li>
+<li><b>Free tier.</b> Free use includes 5 page scans per day, with recognition, the player, all instruments, tempo, A-B loop, the Library and MIDI sharing. The optional Music Reader Pro subscription adds unlimited scans and Transpose.</li>
+<li><b>Plays the page back.</b> After a scan, the musician hears the music with each note highlighted on the original page, can change tempo and instrument, loop a passage, and share the MIDI file to use in other music software.</li>
+<li><b>Checked against a reference.</b> The Swift engine is tested stage by stage against the output of the original homr project, as shown in section 4.</li>
+</ul>
+<h3>Musician use cases</h3>
+<ul>
+<li>Hearing an unfamiliar printed piece before playing it, to check rhythm and pitch.</li>
+<li>Practicing one hand or part at a slower tempo, or looping a difficult passage.</li>
+<li>Getting a MIDI file from a printed score for arranging or study, without typing the notes in by hand.</li>
+<li>Checking a scan: the result screen overlays the recognized notes on the page so mistakes are visible.</li>
+</ul>
+<h3>Credit</h3>
+<p>The recognition engine is a Swift port of homr (https://github.com/liebharc/homr, AGPL-3.0). homr credits oemer (MIT) for its segmentation models and Polyphonic-TrOMR (Apache 2.0) for its transformer staff-recognition model. The ONNX model weights are homr's published checkpoints, used unmodified. Full credits are in the repository's NOTICE file.</p>
+</body></html>
